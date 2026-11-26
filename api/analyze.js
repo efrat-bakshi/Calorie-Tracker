@@ -1,0 +1,104 @@
+module.exports = async function handler(req, res) {
+  if (req.method !== 'POST') {
+    return res.status(405).json({ error: 'Method not allowed' });
+  }
+
+  const geminiApiKey = process.env.GEMINI_API_KEY;
+  const supabaseUrl = process.env.SUPABASE_URL;
+  const supabaseAnonKey = process.env.SUPABASE_ANON_KEY;
+
+  if (!geminiApiKey) {
+    return res.status(500).json({ error: 'GEMINI_API_KEY is missing in Vercel environment variables.' });
+  }
+
+  // Verify that the request comes from an authenticated Supabase user
+  const authHeader = req.headers.authorization || '';
+  const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7) : '';
+  if (!token) {
+    return res.status(401).json({ error: 'נדרשת התחברות למערכת כדי להשתמש בזיהוי AI.' });
+  }
+
+  try {
+    if (supabaseUrl && supabaseAnonKey) {
+      const userRes = await fetch(`${supabaseUrl}/auth/v1/user`, {
+        headers: {
+          apikey: supabaseAnonKey,
+          Authorization: `Bearer ${token}`
+        }
+      });
+      if (!userRes.ok) {
+        return res.status(401).json({ error: 'פג תוקף ההתחברות, אנא התחברי מחדש.' });
+      }
+    }
+
+    const body = typeof req.body === 'string' ? JSON.parse(req.body) : (req.body || {});
+    const { text, imageBase64, mimeType } = body;
+
+    if (!text && !imageBase64) {
+      return res.status(400).json({ error: 'יש לספק תיאור טקסט או תמונה.' });
+    }
+
+    const parts = [
+      {
+        text: `אתה תזונאי מומחה. נתח את הארוחה הבאה (מתוך התמונה ו/או הטקסט המצורף) והערך בצורה מדויקת ככל הניתן את שם המנה בעברית, סך הקלוריות, גרם חלבון וגרם פחמימות.
+אם המשתמש ציין הערת כמות (כמו "חצי צלחת" או "150 גרם"), התחשב בה בחישוב.
+החזר תשובת JSON בלבד במבנה הבא:
+{
+  "name": "שם קצר וברור של המנה בעברית",
+  "calories": 0,
+  "protein": 0,
+  "carbs": 0,
+  "notes": "הסבר קצר של שורה אחת על ההערכה בעברית"
+}`
+      }
+    ];
+
+    if (text) {
+      parts.push({ text: `תיאור המשתמש: ${text}` });
+    }
+
+    if (imageBase64) {
+      parts.push({
+        inline_data: {
+          mime_type: mimeType || 'image/jpeg',
+          data: imageBase64
+        }
+      });
+    }
+
+    const geminiResponse = await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${geminiApiKey}`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          contents: [{ parts }],
+          generationConfig: {
+            responseMimeType: 'application/json',
+            temperature: 0.2
+          }
+        })
+      }
+    );
+
+    const geminiData = await geminiResponse.json();
+    if (!geminiResponse.ok) {
+      const msg = geminiData?.error?.message || 'Gemini API error';
+      return res.status(502).json({ error: msg });
+    }
+
+    const rawText = geminiData?.candidates?.[0]?.content?.parts?.[0]?.text || '{}';
+    const parsed = JSON.parse(rawText);
+
+    return res.status(200).json({
+      name: parsed.name || 'ארוחה',
+      calories: Number(parsed.calories) || 0,
+      protein: Number(parsed.protein) || 0,
+      carbs: Number(parsed.carbs) || 0,
+      notes: parsed.notes || ''
+    });
+  } catch (err) {
+    console.error('Analyze error:', err);
+    return res.status(500).json({ error: 'אירעה שגיאה בעיבוד הנתונים: ' + err.message });
+  }
+};

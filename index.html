@@ -1,0 +1,1799 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>יומן תזונה יומי | מעקב קלוריות וחלבונים חכם</title>
+
+  <!-- PWA & Mobile Standalone Meta Tags -->
+  <meta name="theme-color" content="#059669" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="apple-mobile-web-app-title" content="יומן תזונה" />
+  <link rel="manifest" href="/manifest.json" />
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+  <link rel="icon" type="image/png" href="/icon-192.png" />
+
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Heebo:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+  <style>
+    body {
+      font-family: 'Heebo', sans-serif;
+      background-color: #f8fafc;
+      color: #0f172a;
+      -webkit-tap-highlight-color: transparent;
+    }
+    .spinner {
+      border: 3px solid rgba(16, 185, 129, 0.2);
+      border-top-color: #10b981;
+      border-radius: 50%;
+      width: 24px;
+      height: 24px;
+      animation: spin 0.8s linear infinite;
+    }
+    @keyframes spin {
+      to { transform: rotate(360deg); }
+    }
+    @keyframes fadeUp {
+      from { opacity: 0; transform: translate(-50%, 12px); }
+      to { opacity: 1; transform: translate(-50%, 0); }
+    }
+    .toast-enter {
+      animation: fadeUp 0.22s ease-out forwards;
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col">
+
+  <!-- Toast Notification -->
+  <div id="toast-banner" class="hidden fixed bottom-6 left-1/2 -translate-x-1/2 z-[70] bg-slate-900 text-white text-xs sm:text-sm font-semibold px-4 py-3 rounded-2xl shadow-xl border border-slate-700/80 flex items-center gap-2 max-w-[92vw]">
+    <span id="toast-icon">✓</span>
+    <span id="toast-text"></span>
+  </div>
+
+  <!-- Setup Warning Banner (shown only if Vercel env vars are not set yet) -->
+  <div id="setup-screen" class="hidden min-h-screen flex items-center justify-center p-4 bg-slate-50">
+    <div class="max-w-lg w-full bg-white rounded-2xl shadow-lg border border-amber-200 p-6 space-y-4">
+      <div class="flex items-center gap-3 text-amber-600">
+        <span class="text-3xl">⚙️</span>
+        <h1 class="text-xl font-bold">האתר באוויר! נותר רק לחבר את המפתחות</h1>
+      </div>
+      <p class="text-slate-600 text-sm leading-relaxed">
+        כדי להפעיל את ההתחברות, שמירת הנתונים וזיהוי התמונות, היכנסי לפרויקט שלך ב-<strong>Vercel</strong>:
+        <br><strong>Settings &rarr; Environment Variables</strong> והוסיפי את 3 המשתנים הבאים:
+      </p>
+      <ul class="bg-slate-900 text-emerald-400 text-xs p-4 rounded-xl space-y-1.5 font-mono" dir="ltr">
+        <li>SUPABASE_URL</li>
+        <li>SUPABASE_ANON_KEY</li>
+        <li>GEMINI_API_KEY</li>
+      </ul>
+      <p class="text-xs text-slate-500">לאחר הוספת המשתנים, בצעי <strong>Redeploy</strong> ב-Vercel ורענני את העמוד.</p>
+    </div>
+  </div>
+
+  <!-- Loading Screen -->
+  <div id="loading-screen" class="min-h-screen flex flex-col items-center justify-center gap-3">
+    <div class="spinner w-10 h-10"></div>
+    <p class="text-slate-500 text-sm font-medium">טוען את יומן התזונה...</p>
+  </div>
+
+  <!-- Auth Screen (Google OAuth + Email/Password) -->
+  <div id="auth-screen" class="hidden min-h-screen flex items-center justify-center p-4 bg-gradient-to-br from-emerald-50 via-white to-teal-50">
+    <div class="max-w-md w-full bg-white rounded-3xl shadow-xl border border-slate-100 p-7 space-y-6">
+      <div class="text-center space-y-2">
+        <div class="w-14 h-14 bg-emerald-100 text-emerald-600 rounded-2xl flex items-center justify-center text-3xl mx-auto shadow-sm">
+          🥗
+        </div>
+        <h1 class="text-2xl font-extrabold text-slate-800">יומן תזונה אישי</h1>
+        <p class="text-sm text-slate-500">הנתונים שלך נשמרים בפרטיות מוחלטת ומסונכרנים בין כל המכשירים</p>
+      </div>
+
+      <!-- Quick Google Sign-In Button -->
+      <div class="space-y-3">
+        <button id="google-login-btn" type="button" onclick="handleGoogleLogin()"
+          class="w-full py-3 px-4 bg-white hover:bg-slate-50 text-slate-700 font-bold rounded-xl border border-slate-200 shadow-sm hover:shadow transition flex items-center justify-center gap-3 text-sm">
+          <svg class="w-5 h-5" viewBox="0 0 24 24" aria-hidden="true">
+            <path fill="#4285F4" d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.665-5.17 3.665-9.17Z"/>
+            <path fill="#34A853" d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.88-3.05c-1.08.72-2.45 1.16-4.05 1.16-3.12 0-5.77-2.11-6.72-4.96H1.29v3.14C3.26 21.3 7.31 24 12 24Z"/>
+            <path fill="#FBBC05" d="M5.28 14.24c-.24-.72-.38-1.49-.38-2.24s.14-1.52.38-2.24V6.62H1.29C.47 8.24 0 10.06 0 12s.47 3.76 1.29 5.38l3.99-3.14Z"/>
+            <path fill="#EA4335" d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.62l3.99 3.14c.95-2.85 3.6-4.96 6.72-4.96Z"/>
+          </svg>
+          <span>כניסה מהירה עם Google</span>
+        </button>
+
+        <div class="relative flex py-1 items-center">
+          <div class="flex-grow border-t border-slate-200"></div>
+          <span class="flex-shrink mx-3 text-xs text-slate-400">או באמצעות אימייל וסיסמה</span>
+          <div class="flex-grow border-t border-slate-200"></div>
+        </div>
+      </div>
+
+      <!-- Tabs -->
+      <div class="grid grid-cols-2 bg-slate-100 p-1 rounded-xl text-sm font-semibold">
+        <button id="tab-login" onclick="switchAuthMode('login')" class="py-2 rounded-lg bg-white text-emerald-700 shadow-sm transition">התחברות</button>
+        <button id="tab-signup" onclick="switchAuthMode('signup')" class="py-2 rounded-lg text-slate-500 hover:text-slate-700 transition">הרשמה חדשה</button>
+      </div>
+
+      <form id="auth-form" onsubmit="handleAuthSubmit(event)" class="space-y-4">
+        <div>
+          <label class="block text-xs font-semibold text-slate-600 mb-1">כתובת אימייל</label>
+          <input id="auth-email" type="email" required placeholder="name@example.com" dir="ltr"
+            class="w-full px-4 py-2.5 rounded-xl border border-slate-200 focus:border-emerald-500 focus:ring-2 focus:ring-emerald-200 outline-none text-left text-sm" />
+        </div>
+        <div>
+          <label class="block text-xs font-semibold text-slate-600 mb-1">סיסמה (לפחות 6 תווים)</label>
+          <input id="auth-password" type="password" required minlength="6" placeholder="••••••••" dir="ltr"
+            class="w-full px-4 py-2.5 rounded-xl border border-slate-200 focus:border-emerald-500 focus:ring-2 focus:ring-emerald-200 outline-none text-left text-sm" />
+        </div>
+
+        <label class="flex items-center gap-2.5 cursor-pointer select-none">
+          <input id="remember-me" type="checkbox" checked class="w-4 h-4 accent-emerald-600 rounded" />
+          <span class="text-xs text-slate-600 font-medium">זכור מכשיר זה לכניסה מהירה בעתיד</span>
+        </label>
+
+        <div id="auth-error" class="hidden text-xs bg-rose-50 text-rose-600 border border-rose-200 rounded-xl p-3"></div>
+        <div id="auth-success" class="hidden text-xs bg-emerald-50 text-emerald-700 border border-emerald-200 rounded-xl p-3"></div>
+
+        <button id="auth-submit-btn" type="submit"
+          class="w-full py-3 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-xl shadow-md shadow-emerald-200 transition flex items-center justify-center gap-2">
+          <span>כניסה ליומן</span>
+        </button>
+      </form>
+    </div>
+  </div>
+
+  <!-- Main App Screen -->
+  <div id="app-screen" class="hidden flex-1 flex flex-col max-w-4xl w-full mx-auto px-4 py-5 space-y-5">
+
+    <!-- Top Navbar -->
+    <header class="bg-white rounded-2xl shadow-sm border border-slate-100 p-4 flex flex-wrap items-center justify-between gap-3">
+      <div class="flex items-center gap-3">
+        <div id="user-avatar-box" class="w-10 h-10 bg-emerald-100 text-emerald-600 rounded-xl flex items-center justify-center text-xl overflow-hidden shrink-0">🥗</div>
+        <div>
+          <h1 class="font-bold text-slate-800 text-lg leading-tight">יומן תזונה יומי</h1>
+          <p id="user-email-label" class="text-xs text-slate-400 truncate max-w-[200px] sm:max-w-xs"></p>
+        </div>
+      </div>
+
+      <div class="flex flex-wrap items-center gap-2">
+        <button id="pwa-install-btn" onclick="handleInstallClick()"
+          class="hidden px-3 py-2 bg-teal-50 hover:bg-teal-100 text-teal-700 border border-teal-200/70 rounded-xl text-xs font-bold flex items-center gap-1 transition">
+          <span>📲</span>
+          <span>התקן אפליקציה</span>
+        </button>
+        <button onclick="openHistoryModal()"
+          class="px-3.5 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition">
+          <span>📅</span>
+          <span>היסטוריה</span>
+        </button>
+        <button onclick="openGoalsModal()"
+          class="px-3.5 py-2 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition">
+          <span>🎯</span>
+          <span>יעדים</span>
+        </button>
+        <button onclick="handleLogout()" title="התנתקות"
+          class="px-3 py-2 bg-rose-50 hover:bg-rose-100 text-rose-600 rounded-xl text-xs font-semibold transition">
+          יציאה
+        </button>
+      </div>
+    </header>
+
+    <!-- Date Selector Bar -->
+    <div class="bg-white rounded-2xl shadow-sm border border-slate-100 p-3 flex items-center justify-between">
+      <button onclick="changeDate(-1)" class="p-2 hover:bg-slate-100 rounded-xl text-slate-600 font-bold text-sm transition">
+        &rarr; יום קודם
+      </button>
+      <div class="flex items-center gap-2">
+        <input id="date-picker" type="date" onchange="onDateInputChange(this.value)"
+          class="font-bold text-slate-800 text-sm bg-slate-50 border border-slate-200 rounded-xl px-3 py-1.5 outline-none focus:border-emerald-500" />
+        <button id="today-btn" onclick="goToToday()"
+          class="hidden text-xs bg-emerald-100 text-emerald-700 font-semibold px-2.5 py-1.5 rounded-lg hover:bg-emerald-200 transition">
+          היום
+        </button>
+      </div>
+      <button onclick="changeDate(1)" class="p-2 hover:bg-slate-100 rounded-xl text-slate-600 font-bold text-sm transition">
+        יום הבא &larr;
+      </button>
+    </div>
+
+    <!-- Daily Summary Card + Water Tracker -->
+    <section class="bg-gradient-to-l from-emerald-600 to-teal-700 rounded-3xl p-6 text-white shadow-lg shadow-emerald-100 space-y-5">
+      <div class="flex items-center justify-between">
+        <div>
+          <h2 class="text-lg font-bold">סיכום יומי</h2>
+          <p id="selected-date-display" class="text-emerald-100 text-xs"></p>
+        </div>
+        <div class="text-left">
+          <span id="total-calories" class="text-3xl font-extrabold">0</span>
+          <span class="text-emerald-100 text-xs block">מתוך <span id="goal-calories-label">1800</span> קק״ל</span>
+        </div>
+      </div>
+
+      <!-- Calories Progress Bar -->
+      <div class="w-full bg-black/20 rounded-full h-2.5 overflow-hidden">
+        <div id="calories-bar" class="bg-white h-full rounded-full transition-all duration-500" style="width: 0%"></div>
+      </div>
+
+      <!-- Macros Grid -->
+      <div class="grid grid-cols-2 gap-3.5 pt-1">
+        <div class="bg-white/15 backdrop-blur-sm rounded-2xl p-3.5 space-y-2">
+          <div class="flex justify-between items-center text-xs">
+            <span class="font-semibold text-emerald-50">חלבונים</span>
+            <span><strong id="total-protein" class="text-base">0</strong> / <span id="goal-protein-label">120</span> ג׳</span>
+          </div>
+          <div class="w-full bg-black/20 rounded-full h-2 overflow-hidden">
+            <div id="protein-bar" class="bg-amber-300 h-full rounded-full transition-all duration-500" style="width: 0%"></div>
+          </div>
+        </div>
+
+        <div class="bg-white/15 backdrop-blur-sm rounded-2xl p-3.5 space-y-2">
+          <div class="flex justify-between items-center text-xs">
+            <span class="font-semibold text-emerald-50">פחמימות</span>
+            <span><strong id="total-carbs" class="text-base">0</strong> / <span id="goal-carbs-label">180</span> ג׳</span>
+          </div>
+          <div class="w-full bg-black/20 rounded-full h-2 overflow-hidden">
+            <div id="carbs-bar" class="bg-sky-300 h-full rounded-full transition-all duration-500" style="width: 0%"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Daily Water Tracker Bar -->
+      <div class="bg-white/15 backdrop-blur-sm rounded-2xl p-3.5 space-y-2.5">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div class="flex items-center gap-2 text-xs">
+            <span class="text-base">💧</span>
+            <span class="font-semibold text-emerald-50">שתיית מים:</span>
+            <span><strong id="total-water" class="text-sm">0</strong> / <span id="goal-water-label">2000</span> מ״ל</span>
+          </div>
+          <div class="flex items-center gap-1.5">
+            <button type="button" onclick="adjustWater(-250)" id="water-minus-btn" title="הפחת כוס"
+              class="px-2 py-1 bg-black/20 hover:bg-black/30 disabled:opacity-40 text-white rounded-lg text-xs font-bold transition">
+              -250
+            </button>
+            <button type="button" onclick="adjustWater(250)"
+              class="px-2.5 py-1 bg-white/25 hover:bg-white/35 text-white rounded-lg text-xs font-bold transition">
+              + כוס (250)
+            </button>
+            <button type="button" onclick="adjustWater(500)"
+              class="px-2.5 py-1 bg-sky-400/40 hover:bg-sky-400/55 text-white rounded-lg text-xs font-bold transition">
+              + בקבוק (500)
+            </button>
+          </div>
+        </div>
+        <div class="w-full bg-black/20 rounded-full h-2 overflow-hidden">
+          <div id="water-bar" class="bg-cyan-300 h-full rounded-full transition-all duration-500" style="width: 0%"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Full-day Copy Yesterday Banner (visible when current day is empty) -->
+    <div id="copy-full-day-banner" class="hidden bg-white rounded-2xl border border-emerald-200/80 p-3.5 flex items-center justify-between gap-3 shadow-sm">
+      <div class="flex items-center gap-2.5">
+        <span class="text-xl">📋</span>
+        <div>
+          <p class="text-xs sm:text-sm font-bold text-slate-800">היום הזה עדיין ריק</p>
+          <p class="text-[11px] text-slate-500">רוצה להעתיק את כל הארוחות מאתמול בלחיצה אחת?</p>
+        </div>
+      </div>
+      <button type="button" id="copy-full-day-btn" onclick="copyAllMealsFromYesterday()"
+        class="px-3.5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-xl text-xs transition shrink-0">
+        שכפל יום קודם
+      </button>
+    </div>
+
+    <!-- Meals Container (5 Default + Any Custom Extra Meals/Snacks) -->
+    <div class="space-y-4 pb-10">
+      <main id="meals-container" class="space-y-4">
+        <!-- Rendered dynamically via JS -->
+      </main>
+
+      <!-- Add Extra Meal / Snack Button -->
+      <button type="button" onclick="openNewMealSlotModal()"
+        class="w-full py-3.5 px-4 rounded-2xl border-2 border-dashed border-emerald-300 bg-emerald-50/50 hover:bg-emerald-50 hover:border-emerald-400 text-emerald-700 font-bold text-sm transition flex items-center justify-center gap-2 shadow-sm">
+        <span class="w-6 h-6 rounded-full bg-emerald-600 text-white flex items-center justify-center text-base leading-none">+</span>
+        <span>הוספת ארוחה או נשנוש נוסף</span>
+      </button>
+    </div>
+
+  </div>
+
+  <!-- Create Extra Meal/Snack Modal -->
+  <div id="new-meal-slot-modal" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl space-y-4">
+      <div class="flex items-center justify-between border-b border-slate-100 pb-3">
+        <div>
+          <h3 class="font-bold text-lg text-slate-800">+ ארוחה או נשנוש נוסף</h3>
+          <p class="text-xs text-slate-400">בחרי מהרשימה המהירה או כתבי שם מותאם אישית</p>
+        </div>
+        <button onclick="closeNewMealSlotModal()" class="w-8 h-8 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-600 flex items-center justify-center font-bold">✕</button>
+      </div>
+
+      <!-- Quick Presets -->
+      <div class="flex flex-wrap gap-2">
+        <button type="button" onclick="selectCustomMealPreset('נשנוש נוסף')"
+          class="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-emerald-100 hover:text-emerald-800 text-slate-700 text-xs font-semibold transition">
+          🥨 נשנוש נוסף
+        </button>
+        <button type="button" onclick="selectCustomMealPreset('ארוחת לילה')"
+          class="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-emerald-100 hover:text-emerald-800 text-slate-700 text-xs font-semibold transition">
+          🌃 ארוחת לילה
+        </button>
+        <button type="button" onclick="selectCustomMealPreset('לפני אימון')"
+          class="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-emerald-100 hover:text-emerald-800 text-slate-700 text-xs font-semibold transition">
+          ⚡ לפני אימון
+        </button>
+        <button type="button" onclick="selectCustomMealPreset('אחרי אימון')"
+          class="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-emerald-100 hover:text-emerald-800 text-slate-700 text-xs font-semibold transition">
+          💪 אחרי אימון
+        </button>
+        <button type="button" onclick="selectCustomMealPreset('קפה / מתוק')"
+          class="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-emerald-100 hover:text-emerald-800 text-slate-700 text-xs font-semibold transition">
+          ☕ קפה / מתוק
+        </button>
+      </div>
+
+      <form onsubmit="confirmCreateCustomMeal(event)" class="space-y-3">
+        <div>
+          <label class="block text-xs font-semibold text-slate-600 mb-1">שם הארוחה / הנשנוש</label>
+          <input id="custom-meal-name-input" type="text" required maxlength="40" placeholder="לדוגמה: נשנוש ערב / ארוחה 6"
+            class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 focus:border-emerald-500 outline-none text-sm" />
+        </div>
+        <button type="submit"
+          class="w-full py-3 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-xl shadow-md shadow-emerald-200 transition">
+          הוסף והזן אוכל
+        </button>
+      </form>
+    </div>
+  </div>
+
+  <!-- Add Food Modal (Favorites Quick-Add + AI Photo/Text + Manual) -->
+  <div id="add-modal" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-white rounded-3xl max-w-lg w-full max-h-[90vh] overflow-y-auto p-6 shadow-2xl space-y-5">
+      <div class="flex items-center justify-between border-b border-slate-100 pb-3">
+        <div>
+          <h3 id="add-modal-title" class="font-bold text-lg text-slate-800">הוספת פריט לארוחה</h3>
+          <p class="text-xs text-slate-400">בחרי מהמועדפים בלחיצה אחת או נתחי עם AI</p>
+        </div>
+        <button onclick="closeAddModal()" class="w-8 h-8 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-600 flex items-center justify-center font-bold">✕</button>
+      </div>
+
+      <!-- Favorites Quick-Add Section -->
+      <div id="favorites-section" class="hidden bg-amber-50/70 border border-amber-200/80 rounded-2xl p-3.5 space-y-2.5">
+        <div class="flex items-center justify-between gap-2">
+          <span class="text-xs font-bold text-amber-900 flex items-center gap-1">
+            <span>⭐</span>
+            <span>הוספה מהירה מהמועדפים שלי</span>
+          </span>
+          <input id="favorites-search-input" type="text" oninput="renderFavoritesInModal()" placeholder="חיפוש..."
+            class="hidden text-xs px-2.5 py-1 rounded-lg border border-amber-200 bg-white outline-none focus:border-amber-400 w-32" />
+        </div>
+        <div id="favorites-modal-list" class="max-h-36 overflow-y-auto space-y-1.5">
+          <!-- Rendered dynamically -->
+        </div>
+      </div>
+
+      <!-- AI Input Section -->
+      <div class="space-y-3 bg-slate-50 p-4 rounded-2xl border border-slate-200/70">
+        <div>
+          <label class="block text-xs font-bold text-slate-700 mb-1.5">📸 תמונה של הארוחה (אופציונלי)</label>
+          <input id="food-image-input" type="file" accept="image/*" onchange="handleImageSelect(event)"
+            class="block w-full text-xs text-slate-500 file:ml-3 file:py-2 file:px-4 file:rounded-xl file:border-0 file:text-xs file:font-semibold file:bg-emerald-100 file:text-emerald-700 hover:file:bg-emerald-200 cursor-pointer" />
+          <div id="image-preview-wrapper" class="hidden mt-3 relative">
+            <img id="image-preview" class="w-full h-44 object-cover rounded-xl border border-slate-200" />
+            <button type="button" onclick="clearSelectedImage()" class="absolute top-2 left-2 bg-black/70 text-white text-xs px-2.5 py-1 rounded-lg">הסר תמונה</button>
+          </div>
+        </div>
+
+        <div>
+          <label class="block text-xs font-bold text-slate-700 mb-1.5">✍️ תיאור האוכל / הערת כמות</label>
+          <textarea id="food-text-input" rows="2" placeholder="לדוגמה: 2 ביצים מקושקשות, פרוסת לחם מחמצת וכף גבינה לבנה (או: אכלתי חצי מהצלחת שבתמונה)"
+            class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 focus:border-emerald-500 outline-none text-sm bg-white"></textarea>
+        </div>
+
+        <button id="analyze-ai-btn" type="button" onclick="analyzeWithAI()"
+          class="w-full py-2.5 bg-slate-900 hover:bg-slate-800 text-white font-semibold rounded-xl text-sm flex items-center justify-center gap-2 transition">
+          <span>✨ נתח ערכים תזונתיים עם AI</span>
+        </button>
+        <p id="ai-status-msg" class="hidden text-xs text-center text-emerald-700 font-medium"></p>
+      </div>
+
+      <!-- Editable Nutrition Result Form -->
+      <form id="save-meal-form" onsubmit="saveMealItem(event)" class="space-y-3">
+        <div>
+          <label class="block text-xs font-semibold text-slate-600 mb-1">שם המנה / הפריט</label>
+          <input id="item-name" type="text" required placeholder="לדוגמה: חזה עוף ואורז"
+            class="w-full px-3.5 py-2 rounded-xl border border-slate-200 focus:border-emerald-500 outline-none text-sm" />
+        </div>
+
+        <div class="grid grid-cols-3 gap-3">
+          <div>
+            <label class="block text-xs font-semibold text-slate-600 mb-1">קלוריות (קק״ל)</label>
+            <input id="item-calories" type="number" step="1" min="0" required placeholder="0"
+              class="w-full px-3 py-2 rounded-xl border border-slate-200 focus:border-emerald-500 outline-none text-sm font-bold" />
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-slate-600 mb-1">חלבון (גרם)</label>
+            <input id="item-protein" type="number" step="0.1" min="0" required placeholder="0"
+              class="w-full px-3 py-2 rounded-xl border border-slate-200 focus:border-emerald-500 outline-none text-sm font-bold" />
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-slate-600 mb-1">פחמימות (גרם)</label>
+            <input id="item-carbs" type="number" step="0.1" min="0" required placeholder="0"
+              class="w-full px-3 py-2 rounded-xl border border-slate-200 focus:border-emerald-500 outline-none text-sm font-bold" />
+          </div>
+        </div>
+
+        <label class="flex items-center gap-2 cursor-pointer select-none pt-1">
+          <input id="save-as-favorite-checkbox" type="checkbox" class="w-4 h-4 accent-amber-500 rounded" />
+          <span class="text-xs text-slate-600 font-medium">שמור פריט זה גם במועדפים להוספה מהירה בעתיד ⭐</span>
+        </label>
+
+        <button id="save-item-btn" type="submit"
+          class="w-full py-3 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-xl shadow-md shadow-emerald-200 transition">
+          שמור בארוחה
+        </button>
+      </form>
+    </div>
+  </div>
+
+  <!-- Goals Modal (Calories, Protein, Carbs + Daily Water Goal) -->
+  <div id="goals-modal" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-white rounded-3xl max-w-sm w-full p-6 shadow-2xl space-y-4">
+      <div class="flex items-center justify-between">
+        <h3 class="font-bold text-lg text-slate-800">🎯 יעדים יומיים אישיים</h3>
+        <button onclick="closeGoalsModal()" class="w-8 h-8 rounded-full bg-slate-100 text-slate-600 font-bold">✕</button>
+      </div>
+      <form onsubmit="saveUserGoals(event)" class="space-y-3">
+        <div>
+          <label class="block text-xs font-semibold text-slate-600 mb-1">יעד קלוריות יומי (קק״ל)</label>
+          <input id="input-goal-calories" type="number" min="500" max="10000" required
+            class="w-full px-3.5 py-2 rounded-xl border border-slate-200 text-sm font-bold" />
+        </div>
+        <div>
+          <label class="block text-xs font-semibold text-slate-600 mb-1">יעד חלבון יומי (גרם)</label>
+          <input id="input-goal-protein" type="number" min="10" max="500" required
+            class="w-full px-3.5 py-2 rounded-xl border border-slate-200 text-sm font-bold" />
+        </div>
+        <div>
+          <label class="block text-xs font-semibold text-slate-600 mb-1">יעד פחמימות יומי (גרם)</label>
+          <input id="input-goal-carbs" type="number" min="0" max="1000" required
+            class="w-full px-3.5 py-2 rounded-xl border border-slate-200 text-sm font-bold" />
+        </div>
+        <div>
+          <label class="block text-xs font-semibold text-slate-600 mb-1">יעד שתיית מים יומי (מ״ל)</label>
+          <input id="input-goal-water" type="number" step="100" min="500" max="10000" required
+            class="w-full px-3.5 py-2 rounded-xl border border-slate-200 text-sm font-bold" />
+        </div>
+        <button type="submit" class="w-full py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-xl">
+          שמור יעדים
+        </button>
+      </form>
+    </div>
+  </div>
+
+  <!-- History Modal (Weekly Averages + 7-Day Bar Chart + Daily List) -->
+  <div id="history-modal" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-white rounded-3xl max-w-lg w-full max-h-[88vh] flex flex-col p-6 shadow-2xl space-y-4">
+      <div class="flex items-center justify-between border-b border-slate-100 pb-3">
+        <h3 class="font-bold text-lg text-slate-800">📅 היסטוריה וממוצע שבועי</h3>
+        <button onclick="closeHistoryModal()" class="w-8 h-8 rounded-full bg-slate-100 text-slate-600 font-bold">✕</button>
+      </div>
+
+      <!-- Weekly Stats & 7-Day Bar Chart -->
+      <div id="weekly-summary-section" class="hidden space-y-3 bg-slate-50 p-4 rounded-2xl border border-slate-200/70">
+        <div class="flex items-center justify-between">
+          <h4 class="text-xs font-bold text-slate-700">📊 ממוצע 7 הימים האחרונים</h4>
+          <span id="weekly-logged-days-badge" class="text-[11px] bg-emerald-100 text-emerald-800 font-semibold px-2 py-0.5 rounded-full"></span>
+        </div>
+
+        <div class="grid grid-cols-3 gap-2 text-center">
+          <div class="bg-white rounded-xl p-2.5 border border-slate-100">
+            <p class="text-[11px] text-slate-400">ממוצע קלוריות</p>
+            <p id="weekly-avg-calories" class="font-extrabold text-emerald-700 text-sm">0</p>
+          </div>
+          <div class="bg-white rounded-xl p-2.5 border border-slate-100">
+            <p class="text-[11px] text-slate-400">ממוצע חלבון</p>
+            <p id="weekly-avg-protein" class="font-extrabold text-amber-600 text-sm">0ג׳</p>
+          </div>
+          <div class="bg-white rounded-xl p-2.5 border border-slate-100">
+            <p class="text-[11px] text-slate-400">ממוצע פחמימות</p>
+            <p id="weekly-avg-carbs" class="font-extrabold text-sky-600 text-sm">0ג׳</p>
+          </div>
+        </div>
+
+        <!-- 7-Day Calorie Bar Chart -->
+        <div class="bg-white rounded-xl p-3 border border-slate-100 space-y-2">
+          <div class="flex items-center justify-between text-[11px] text-slate-400">
+            <span>קלוריות יומיות (7 ימים אחרונים)</span>
+            <span>קו מקווקו = יעד (<span id="chart-goal-label">1800</span>)</span>
+          </div>
+          <div id="weekly-bar-chart" class="relative h-32 pt-4 flex items-end justify-between gap-1.5">
+            <!-- Bars rendered dynamically -->
+          </div>
+        </div>
+      </div>
+
+      <!-- Full Day-by-Day List -->
+      <div id="history-list" class="flex-1 overflow-y-auto space-y-2.5">
+        <p class="text-center text-slate-400 text-sm py-8">טוען היסטוריה...</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- iOS / Manual PWA Install Instructions Modal -->
+  <div id="ios-install-modal" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-white rounded-3xl max-w-sm w-full p-6 shadow-2xl space-y-4">
+      <div class="flex items-center justify-between">
+        <h3 class="font-bold text-lg text-slate-800">📲 התקנה כאפליקציה בנייד</h3>
+        <button onclick="closeIosInstallModal()" class="w-8 h-8 rounded-full bg-slate-100 text-slate-600 font-bold">✕</button>
+      </div>
+      <p class="text-xs text-slate-600 leading-relaxed">
+        ניתן להוסיף את יומן התזונה למסך הבית כך שייפתח במסך מלא כמו אפליקציה:
+      </p>
+      <ol class="text-xs text-slate-700 space-y-2.5 bg-slate-50 p-4 rounded-2xl border border-slate-100 list-decimal list-inside">
+        <li>באייפון (Safari): לחצי על כפתור <strong>השיתוף (⬆️)</strong> בתחתית המסך וגללי לבחירה ב-<strong>״הוסף למסך הבית״ (Add to Home Screen)</strong>.</li>
+        <li>באנדרואיד (Chrome): לחצי על <strong>תפריט 3 הנקודות (⋮)</strong> למעלה ובחרי ב-<strong>״התקן אפליקציה״</strong> או <strong>״הוסף למסך הבית״</strong>.</li>
+      </ol>
+      <button onclick="closeIosInstallModal()" class="w-full py-2.5 bg-emerald-600 text-white font-bold rounded-xl text-sm">
+        הבנתי, תודה!
+      </button>
+    </div>
+  </div>
+
+  <script>
+    const DEFAULT_MEAL_TYPES = [
+      { id: 'breakfast', label: 'ארוחת בוקר', icon: '☀️', isCustom: false },
+      { id: 'snack1', label: 'ארוחת ביניים (בוקר)', icon: '🍎', isCustom: false },
+      { id: 'lunch', label: 'ארוחת צהריים', icon: '🍽️', isCustom: false },
+      { id: 'snack2', label: 'ארוחת ביניים (אחה״צ)', icon: '🥜', isCustom: false },
+      { id: 'dinner', label: 'ארוחת ערב', icon: '🌙', isCustom: false }
+    ];
+
+    let supabaseClient = null;
+    let supabaseConfig = null;
+    let currentUser = null;
+    let authMode = 'login';
+    let selectedDate = getTodayStr();
+    let currentMeals = [];
+    let currentWaterMl = 0;
+    let favoriteFoods = [];
+    let useLocalFavoritesFallback = false;
+    let useLocalWaterFallback = false;
+    let customMealSlotsByDate = {};
+    let userGoals = { calories: 1800, protein: 120, carbs: 180, water: 2000 };
+    let activeMealTypeForAdd = 'breakfast';
+    let compressedImageBase64 = null;
+    let compressedImageMime = 'image/jpeg';
+    let deferredInstallPrompt = null;
+    let toastTimer = null;
+
+    // Register Service Worker for PWA
+    if ('serviceWorker' in navigator) {
+      window.addEventListener('load', () => {
+        navigator.serviceWorker.register('/sw.js').catch((err) => {
+          console.warn('SW registration skipped:', err);
+        });
+      });
+    }
+
+    // Listen for Android/Chrome PWA install prompt
+    window.addEventListener('beforeinstallprompt', (e) => {
+      e.preventDefault();
+      deferredInstallPrompt = e;
+      const btn = document.getElementById('pwa-install-btn');
+      if (btn) btn.classList.remove('hidden');
+    });
+
+    function setupPwaInstallButtonVisibility() {
+      const isStandalone = window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true;
+      const btn = document.getElementById('pwa-install-btn');
+      if (!btn) return;
+      if (isStandalone) {
+        btn.classList.add('hidden');
+        return;
+      }
+      // Show on mobile browsers (iOS Safari or Android) or when install prompt is ready
+      const isMobile = /iPhone|iPad|iPod|Android/i.test(navigator.userAgent);
+      if (deferredInstallPrompt || isMobile) {
+        btn.classList.remove('hidden');
+      }
+    }
+
+    async function handleInstallClick() {
+      if (deferredInstallPrompt) {
+        deferredInstallPrompt.prompt();
+        const { outcome } = await deferredInstallPrompt.userChoice;
+        if (outcome === 'accepted') {
+          document.getElementById('pwa-install-btn').classList.add('hidden');
+        }
+        deferredInstallPrompt = null;
+      } else {
+        document.getElementById('ios-install-modal').classList.remove('hidden');
+      }
+    }
+
+    function closeIosInstallModal() {
+      document.getElementById('ios-install-modal').classList.add('hidden');
+    }
+
+    function showToast(message, icon = '✓') {
+      const banner = document.getElementById('toast-banner');
+      document.getElementById('toast-icon').textContent = icon;
+      document.getElementById('toast-text').textContent = message;
+      banner.classList.remove('hidden');
+      banner.classList.remove('toast-enter');
+      void banner.offsetWidth;
+      banner.classList.add('toast-enter');
+      if (toastTimer) clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => {
+        banner.classList.add('hidden');
+      }, 3000);
+    }
+
+    function getTodayStr() {
+      const now = new Date();
+      const offset = now.getTimezoneOffset() * 60000;
+      return new Date(now - offset).toISOString().split('T')[0];
+    }
+
+    function getPreviousDateStr(dateStr) {
+      const [y, m, d] = dateStr.split('-').map(Number);
+      const dt = new Date(y, m - 1, d - 1);
+      const yyyy = dt.getFullYear();
+      const mm = String(dt.getMonth() + 1).padStart(2, '0');
+      const dd = String(dt.getDate()).padStart(2, '0');
+      return `${yyyy}-${mm}-${dd}`;
+    }
+
+    function formatHebrewDate(dateStr) {
+      const [y, m, d] = dateStr.split('-').map(Number);
+      const dateObj = new Date(y, m - 1, d);
+      return dateObj.toLocaleDateString('he-IL', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+    }
+
+    function showScreen(screenId) {
+      ['loading-screen', 'setup-screen', 'auth-screen', 'app-screen'].forEach(id => {
+        document.getElementById(id).classList.add('hidden');
+      });
+      document.getElementById(screenId).classList.remove('hidden');
+    }
+
+    function createConfiguredSupabaseClient(rememberMe) {
+      const storageEngine = rememberMe ? window.localStorage : window.sessionStorage;
+      return window.supabase.createClient(supabaseConfig.supabaseUrl, supabaseConfig.supabaseAnonKey, {
+        auth: {
+          persistSession: true,
+          autoRefreshToken: true,
+          detectSessionInUrl: true,
+          storage: storageEngine
+        }
+      });
+    }
+
+    async function initApp() {
+      try {
+        const res = await fetch('/api/config');
+        const cfg = await res.json();
+        if (!cfg.configured || !cfg.supabaseUrl || !cfg.supabaseAnonKey) {
+          showScreen('setup-screen');
+          return;
+        }
+        supabaseConfig = cfg;
+
+        const rememberPref = localStorage.getItem('nutrition_remember_me');
+        const shouldRemember = rememberPref !== 'false';
+        const rememberCheckbox = document.getElementById('remember-me');
+        if (rememberCheckbox) rememberCheckbox.checked = shouldRemember;
+
+        supabaseClient = createConfiguredSupabaseClient(shouldRemember);
+
+        supabaseClient.auth.onAuthStateChange(async (event, session) => {
+          if ((event === 'SIGNED_IN' || event === 'INITIAL_SESSION') && session?.user) {
+            if (window.location.hash || window.location.search.includes('code=')) {
+              window.history.replaceState({}, document.title, window.location.pathname);
+            }
+            if (!currentUser || currentUser.id !== session.user.id) {
+              await onUserLoggedIn(session.user);
+            }
+          } else if (event === 'SIGNED_OUT') {
+            currentUser = null;
+            showScreen('auth-screen');
+          }
+        });
+
+        const { data: { session }, error } = await supabaseClient.auth.getSession();
+        if (error) {
+          console.error('Session error:', error);
+        }
+        if (session && session.user) {
+          await onUserLoggedIn(session.user);
+        } else {
+          showScreen('auth-screen');
+        }
+      } catch (err) {
+        console.error('Init error:', err);
+        showScreen('setup-screen');
+      }
+    }
+
+    async function handleGoogleLogin() {
+      const errBox = document.getElementById('auth-error');
+      const googleBtn = document.getElementById('google-login-btn');
+      errBox.classList.add('hidden');
+      googleBtn.disabled = true;
+
+      const rememberMe = document.getElementById('remember-me').checked;
+      localStorage.setItem('nutrition_remember_me', rememberMe ? 'true' : 'false');
+      supabaseClient = createConfiguredSupabaseClient(rememberMe);
+
+      try {
+        const { error } = await supabaseClient.auth.signInWithOAuth({
+          provider: 'google',
+          options: {
+            redirectTo: window.location.origin
+          }
+        });
+        if (error) throw error;
+      } catch (err) {
+        errBox.textContent = translateAuthError(err.message);
+        errBox.classList.remove('hidden');
+        googleBtn.disabled = false;
+      }
+    }
+
+    function switchAuthMode(mode) {
+      authMode = mode;
+      const loginTab = document.getElementById('tab-login');
+      const signupTab = document.getElementById('tab-signup');
+      const submitBtn = document.getElementById('auth-submit-btn');
+      document.getElementById('auth-error').classList.add('hidden');
+      document.getElementById('auth-success').classList.add('hidden');
+
+      if (mode === 'login') {
+        loginTab.className = 'py-2 rounded-lg bg-white text-emerald-700 shadow-sm transition';
+        signupTab.className = 'py-2 rounded-lg text-slate-500 hover:text-slate-700 transition';
+        submitBtn.innerHTML = '<span>כניסה ליומן</span>';
+      } else {
+        signupTab.className = 'py-2 rounded-lg bg-white text-emerald-700 shadow-sm transition';
+        loginTab.className = 'py-2 rounded-lg text-slate-500 hover:text-slate-700 transition';
+        submitBtn.innerHTML = '<span>יצירת חשבון חדש</span>';
+      }
+    }
+
+    async function handleAuthSubmit(e) {
+      e.preventDefault();
+      const email = document.getElementById('auth-email').value.trim();
+      const password = document.getElementById('auth-password').value;
+      const rememberMe = document.getElementById('remember-me').checked;
+      const errBox = document.getElementById('auth-error');
+      const okBox = document.getElementById('auth-success');
+      const btn = document.getElementById('auth-submit-btn');
+
+      errBox.classList.add('hidden');
+      okBox.classList.add('hidden');
+      btn.disabled = true;
+
+      localStorage.setItem('nutrition_remember_me', rememberMe ? 'true' : 'false');
+      supabaseClient = createConfiguredSupabaseClient(rememberMe);
+
+      try {
+        if (authMode === 'login') {
+          const { data, error } = await supabaseClient.auth.signInWithPassword({ email, password });
+          if (error) throw error;
+          if (data.user) await onUserLoggedIn(data.user);
+        } else {
+          const { data, error } = await supabaseClient.auth.signUp({ email, password });
+          if (error) throw error;
+          if (data.session && data.user) {
+            await onUserLoggedIn(data.user);
+          } else {
+            okBox.textContent = 'החשבון נוצר בהצלחה! בדקי את תיבת המייל לאימות (או התחברי כעת אם אימות מייל כבוי בהגדרות).';
+            okBox.classList.remove('hidden');
+          }
+        }
+      } catch (err) {
+        errBox.textContent = translateAuthError(err.message);
+        errBox.classList.remove('hidden');
+      } finally {
+        btn.disabled = false;
+      }
+    }
+
+    function translateAuthError(msg) {
+      if (!msg) return 'אירעה שגיאה בהתחברות';
+      if (msg.includes('Invalid login credentials')) return 'אימייל או סיסמה שגויים';
+      if (msg.includes('User already registered')) return 'משתמש עם אימייל זה כבר קיים במערכת';
+      if (msg.includes('Password should be at least')) return 'הסיסמה חייבת להכיל לפחות 6 תווים';
+      if (msg.includes('Email not confirmed')) return 'יש לאשר את כתובת המייל שנשלחה אלייך לפני ההתחברות';
+      if (msg.includes('provider is not enabled')) return 'התחברות עם Google עדיין לא הופעלה בהגדרות Supabase (Authentication -> Providers -> Google)';
+      return msg;
+    }
+
+    async function handleLogout() {
+      await supabaseClient.auth.signOut();
+      currentUser = null;
+      showScreen('auth-screen');
+    }
+
+    async function onUserLoggedIn(user) {
+      currentUser = user;
+      const fullName = user.user_metadata?.full_name || user.user_metadata?.name;
+      const avatarUrl = user.user_metadata?.avatar_url || user.user_metadata?.picture;
+      const labelEl = document.getElementById('user-email-label');
+      const avatarBox = document.getElementById('user-avatar-box');
+
+      if (fullName) {
+        labelEl.textContent = `${fullName} (${user.email})`;
+      } else {
+        labelEl.textContent = user.email;
+      }
+
+      if (avatarUrl) {
+        avatarBox.innerHTML = `<img src="${escapeHtml(avatarUrl)}" alt="פרופיל" class="w-full h-full object-cover" referrerpolicy="no-referrer" />`;
+      } else {
+        avatarBox.textContent = '🥗';
+      }
+
+      document.getElementById('date-picker').value = selectedDate;
+      setupPwaInstallButtonVisibility();
+      showScreen('app-screen');
+      await Promise.all([
+        loadUserGoals(),
+        loadFavorites(),
+        loadMealsForDate(selectedDate),
+        loadWaterForDate(selectedDate)
+      ]);
+    }
+
+    // ==================== USER GOALS (INCLUDING WATER GOAL) ====================
+    async function loadUserGoals() {
+      const localWaterGoal = Number(localStorage.getItem(`nutrition_water_goal_${currentUser.id}`)) || 2000;
+      const { data, error } = await supabaseClient
+        .from('user_goals')
+        .select('*')
+        .eq('user_id', currentUser.id)
+        .maybeSingle();
+
+      if (data) {
+        userGoals = {
+          calories: Number(data.calories) || 1800,
+          protein: Number(data.protein) || 120,
+          carbs: Number(data.carbs) || 180,
+          water: Number(data.water_goal) || localWaterGoal
+        };
+      } else {
+        userGoals.water = localWaterGoal;
+      }
+      updateGoalsLabels();
+    }
+
+    function updateGoalsLabels() {
+      document.getElementById('goal-calories-label').textContent = userGoals.calories;
+      document.getElementById('goal-protein-label').textContent = userGoals.protein;
+      document.getElementById('goal-carbs-label').textContent = userGoals.carbs;
+      document.getElementById('goal-water-label').textContent = userGoals.water;
+    }
+
+    // ==================== WATER TRACKING ====================
+    async function loadWaterForDate(dateStr) {
+      if (!useLocalWaterFallback) {
+        const { data, error } = await supabaseClient
+          .from('daily_water')
+          .select('amount_ml')
+          .eq('user_id', currentUser.id)
+          .eq('date', dateStr)
+          .maybeSingle();
+
+        if (error) {
+          // Table might not exist yet if SQL wasn't re-run; gracefully fall back to localStorage
+          useLocalWaterFallback = true;
+          currentWaterMl = Number(localStorage.getItem(`nutrition_water_${currentUser.id}_${dateStr}`)) || 0;
+        } else {
+          currentWaterMl = data ? (Number(data.amount_ml) || 0) : 0;
+        }
+      } else {
+        currentWaterMl = Number(localStorage.getItem(`nutrition_water_${currentUser.id}_${dateStr}`)) || 0;
+      }
+      renderWaterUI();
+    }
+
+    function renderWaterUI() {
+      document.getElementById('total-water').textContent = currentWaterMl;
+      document.getElementById('goal-water-label').textContent = userGoals.water;
+      const pct = Math.min(100, (currentWaterMl / (userGoals.water || 2000)) * 100);
+      document.getElementById('water-bar').style.width = `${pct}%`;
+      const minusBtn = document.getElementById('water-minus-btn');
+      if (minusBtn) minusBtn.disabled = currentWaterMl <= 0;
+    }
+
+    async function adjustWater(deltaMl) {
+      const nextVal = Math.max(0, currentWaterMl + deltaMl);
+      currentWaterMl = nextVal;
+      renderWaterUI();
+
+      if (deltaMl > 0) {
+        showToast(`נוספו ${deltaMl} מ״ל מים (${nextVal} מ״ל היום)`, '💧');
+      }
+
+      if (!useLocalWaterFallback) {
+        const { error } = await supabaseClient
+          .from('daily_water')
+          .upsert({
+            user_id: currentUser.id,
+            date: selectedDate,
+            amount_ml: nextVal,
+            updated_at: new Date().toISOString()
+          }, { onConflict: 'user_id,date' });
+
+        if (error) {
+          useLocalWaterFallback = true;
+          localStorage.setItem(`nutrition_water_${currentUser.id}_${selectedDate}`, String(nextVal));
+        }
+      } else {
+        localStorage.setItem(`nutrition_water_${currentUser.id}_${selectedDate}`, String(nextVal));
+      }
+    }
+
+    // ==================== FAVORITES (QUICK-ADD PRESETS) ====================
+    function getLocalFavoritesKey() {
+      return `nutrition_favorites_${currentUser.id}`;
+    }
+
+    async function loadFavorites() {
+      if (!useLocalFavoritesFallback) {
+        const { data, error } = await supabaseClient
+          .from('favorite_foods')
+          .select('*')
+          .eq('user_id', currentUser.id)
+          .order('created_at', { ascending: false });
+
+        if (error) {
+          useLocalFavoritesFallback = true;
+          favoriteFoods = JSON.parse(localStorage.getItem(getLocalFavoritesKey()) || '[]');
+        } else {
+          favoriteFoods = data || [];
+        }
+      } else {
+        favoriteFoods = JSON.parse(localStorage.getItem(getLocalFavoritesKey()) || '[]');
+      }
+    }
+
+    function isItemInFavorites(item) {
+      const normName = String(item.name || '').trim().toLowerCase();
+      return favoriteFoods.some(f =>
+        String(f.name || '').trim().toLowerCase() === normName &&
+        Math.round(Number(f.calories)) === Math.round(Number(item.calories))
+      );
+    }
+
+    async function addItemToFavorites(item, silent = false) {
+      if (isItemInFavorites(item)) {
+        if (!silent) showToast('הפריט כבר שמור במועדפים ⭐', '⭐');
+        return;
+      }
+
+      const newFav = {
+        user_id: currentUser.id,
+        name: String(item.name).trim(),
+        calories: Number(item.calories) || 0,
+        protein: Number(item.protein) || 0,
+        carbs: Number(item.carbs) || 0
+      };
+
+      if (!useLocalFavoritesFallback) {
+        const { data, error } = await supabaseClient
+          .from('favorite_foods')
+          .insert([newFav])
+          .select()
+          .single();
+
+        if (error) {
+          useLocalFavoritesFallback = true;
+          newFav.id = 'local_' + Date.now();
+          favoriteFoods.unshift(newFav);
+          localStorage.setItem(getLocalFavoritesKey(), JSON.stringify(favoriteFoods));
+        } else if (data) {
+          favoriteFoods.unshift(data);
+        }
+      } else {
+        newFav.id = 'local_' + Date.now();
+        favoriteFoods.unshift(newFav);
+        localStorage.setItem(getLocalFavoritesKey(), JSON.stringify(favoriteFoods));
+      }
+
+      if (!silent) showToast(`"${newFav.name}" נשמר במועדפים!`, '⭐');
+    }
+
+    async function removeFavoriteById(favId) {
+      if (!useLocalFavoritesFallback) {
+        const { error } = await supabaseClient
+          .from('favorite_foods')
+          .delete()
+          .eq('id', favId)
+          .eq('user_id', currentUser.id);
+        if (error) {
+          useLocalFavoritesFallback = true;
+        }
+      }
+      favoriteFoods = favoriteFoods.filter(f => String(f.id) !== String(favId));
+      if (useLocalFavoritesFallback) {
+        localStorage.setItem(getLocalFavoritesKey(), JSON.stringify(favoriteFoods));
+      }
+      renderFavoritesInModal();
+      renderMealsAndSummary();
+      showToast('הוסר מהמועדפים', '🗑️');
+    }
+
+    async function toggleFavoriteFromMealItem(itemId) {
+      const item = currentMeals.find(m => String(m.id) === String(itemId));
+      if (!item) return;
+
+      const existingFav = favoriteFoods.find(f =>
+        String(f.name || '').trim().toLowerCase() === String(item.name || '').trim().toLowerCase() &&
+        Math.round(Number(f.calories)) === Math.round(Number(item.calories))
+      );
+
+      if (existingFav) {
+        await removeFavoriteById(existingFav.id);
+      } else {
+        await addItemToFavorites(item, false);
+        renderMealsAndSummary();
+      }
+    }
+
+    function renderFavoritesInModal() {
+      const section = document.getElementById('favorites-section');
+      const listEl = document.getElementById('favorites-modal-list');
+      const searchInput = document.getElementById('favorites-search-input');
+
+      if (!favoriteFoods || favoriteFoods.length === 0) {
+        section.classList.add('hidden');
+        return;
+      }
+
+      section.classList.remove('hidden');
+      if (favoriteFoods.length > 4) {
+        searchInput.classList.remove('hidden');
+      } else {
+        searchInput.classList.add('hidden');
+        searchInput.value = '';
+      }
+
+      const query = (searchInput.value || '').trim().toLowerCase();
+      const filtered = query
+        ? favoriteFoods.filter(f => String(f.name || '').toLowerCase().includes(query))
+        : favoriteFoods;
+
+      if (filtered.length === 0) {
+        listEl.innerHTML = `<p class="text-xs text-slate-400 text-center py-2">לא נמצאו מועדפים תואמים</p>`;
+        return;
+      }
+
+      listEl.innerHTML = filtered.map(fav => `
+        <div class="bg-white rounded-xl p-2.5 border border-amber-200/70 flex items-center justify-between gap-2 shadow-2xs">
+          <button type="button" onclick="fillFormFromFavorite('${escapeHtml(fav.id)}')" class="text-right flex-1 min-w-0 hover:opacity-80 transition">
+            <p class="text-xs font-bold text-slate-800 truncate">${escapeHtml(fav.name)}</p>
+            <p class="text-[11px] text-slate-500">${Math.round(fav.calories)} קק״ל &bull; ${fav.protein}ג׳ חלבון &bull; ${fav.carbs}ג׳ פחמימות</p>
+          </button>
+          <div class="flex items-center gap-1 shrink-0">
+            <button type="button" onclick="quickAddFavoriteToMeal('${escapeHtml(fav.id)}')"
+              class="px-2.5 py-1 bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold rounded-lg transition">
+              + הוסף מיד
+            </button>
+            <button type="button" onclick="removeFavoriteById('${escapeHtml(fav.id)}')" title="הסר ממועדפים"
+              class="p-1 text-slate-300 hover:text-rose-500 text-xs transition">✕</button>
+          </div>
+        </div>
+      `).join('');
+    }
+
+    function fillFormFromFavorite(favId) {
+      const fav = favoriteFoods.find(f => String(f.id) === String(favId));
+      if (!fav) return;
+      document.getElementById('item-name').value = fav.name;
+      document.getElementById('item-calories').value = Math.round(fav.calories);
+      document.getElementById('item-protein').value = fav.protein;
+      document.getElementById('item-carbs').value = fav.carbs;
+      document.getElementById('save-as-favorite-checkbox').checked = false;
+      showToast('פרטי המנה מולאו — ניתן לערוך כמות או לשמור', '✏️');
+    }
+
+    async function quickAddFavoriteToMeal(favId) {
+      const fav = favoriteFoods.find(f => String(f.id) === String(favId));
+      if (!fav) return;
+
+      const payload = {
+        user_id: currentUser.id,
+        date: selectedDate,
+        meal_type: activeMealTypeForAdd,
+        name: fav.name,
+        calories: Number(fav.calories) || 0,
+        protein: Number(fav.protein) || 0,
+        carbs: Number(fav.carbs) || 0
+      };
+
+      const { error } = await supabaseClient.from('meals').insert([payload]);
+      if (error) {
+        alert('שגיאה בהוספה: ' + error.message);
+        return;
+      }
+
+      closeAddModal();
+      showToast(`"${fav.name}" נוסף לארוחה!`, '⚡');
+      await loadMealsForDate(selectedDate);
+    }
+
+    // ==================== COPY FROM YESTERDAY ====================
+    async function copyMealFromYesterday(mealType, mealLabel) {
+      const yesterdayStr = getPreviousDateStr(selectedDate);
+      const { data, error } = await supabaseClient
+        .from('meals')
+        .select('name, calories, protein, carbs')
+        .eq('user_id', currentUser.id)
+        .eq('date', yesterdayStr)
+        .eq('meal_type', mealType);
+
+      if (error) {
+        alert('שגיאה בשליפת נתוני אתמול: ' + error.message);
+        return;
+      }
+
+      if (!data || data.length === 0) {
+        showToast(`לא נמצאו פריטים ב${mealLabel} של אתמול`, 'ℹ️');
+        return;
+      }
+
+      const rowsToInsert = data.map(item => ({
+        user_id: currentUser.id,
+        date: selectedDate,
+        meal_type: mealType,
+        name: item.name,
+        calories: Number(item.calories) || 0,
+        protein: Number(item.protein) || 0,
+        carbs: Number(item.carbs) || 0
+      }));
+
+      const { error: insertErr } = await supabaseClient.from('meals').insert(rowsToInsert);
+      if (insertErr) {
+        alert('שגיאה בהעתקה: ' + insertErr.message);
+        return;
+      }
+
+      showToast(`הועתקו ${rowsToInsert.length} פריטים ל${mealLabel} מאתמול`, '📋');
+      await loadMealsForDate(selectedDate);
+    }
+
+    async function copyAllMealsFromYesterday() {
+      const btn = document.getElementById('copy-full-day-btn');
+      btn.disabled = true;
+      const yesterdayStr = getPreviousDateStr(selectedDate);
+
+      const { data, error } = await supabaseClient
+        .from('meals')
+        .select('meal_type, name, calories, protein, carbs')
+        .eq('user_id', currentUser.id)
+        .eq('date', yesterdayStr);
+
+      if (error) {
+        btn.disabled = false;
+        alert('שגיאה בשליפת נתוני אתמול: ' + error.message);
+        return;
+      }
+
+      if (!data || data.length === 0) {
+        btn.disabled = false;
+        showToast('לא תועדו ארוחות ביום הקודם', 'ℹ️');
+        return;
+      }
+
+      const rowsToInsert = data.map(item => ({
+        user_id: currentUser.id,
+        date: selectedDate,
+        meal_type: item.meal_type,
+        name: item.name,
+        calories: Number(item.calories) || 0,
+        protein: Number(item.protein) || 0,
+        carbs: Number(item.carbs) || 0
+      }));
+
+      const { error: insertErr } = await supabaseClient.from('meals').insert(rowsToInsert);
+      btn.disabled = false;
+      if (insertErr) {
+        alert('שגיאה בשכפול היום: ' + insertErr.message);
+        return;
+      }
+
+      showToast(`שוכפלו ${rowsToInsert.length} פריטים מהיום הקודם!`, '📋');
+      await loadMealsForDate(selectedDate);
+    }
+
+    // ==================== MEALS LOADING & RENDERING ====================
+    async function loadMealsForDate(dateStr) {
+      selectedDate = dateStr;
+      document.getElementById('date-picker').value = dateStr;
+      document.getElementById('selected-date-display').textContent = formatHebrewDate(dateStr);
+
+      const todayBtn = document.getElementById('today-btn');
+      if (dateStr !== getTodayStr()) {
+        todayBtn.classList.remove('hidden');
+      } else {
+        todayBtn.classList.add('hidden');
+      }
+
+      const { data, error } = await supabaseClient
+        .from('meals')
+        .select('*')
+        .eq('user_id', currentUser.id)
+        .eq('date', dateStr)
+        .order('created_at', { ascending: true });
+
+      if (error) {
+        console.error('Error loading meals:', error);
+        return;
+      }
+
+      currentMeals = data || [];
+
+      if (!customMealSlotsByDate[dateStr]) {
+        customMealSlotsByDate[dateStr] = [];
+      }
+      currentMeals.forEach(row => {
+        if (row.meal_type && row.meal_type.startsWith('custom:')) {
+          const exists = customMealSlotsByDate[dateStr].some(s => s.id === row.meal_type);
+          if (!exists) {
+            customMealSlotsByDate[dateStr].push({
+              id: row.meal_type,
+              label: row.meal_type.slice(7),
+              icon: '🍴',
+              isCustom: true
+            });
+          }
+        }
+      });
+
+      renderMealsAndSummary();
+    }
+
+    function getActiveMealTypesForDate(dateStr) {
+      const extras = customMealSlotsByDate[dateStr] || [];
+      return [...DEFAULT_MEAL_TYPES, ...extras];
+    }
+
+    function renderMealsAndSummary() {
+      let totalCal = 0;
+      let totalPro = 0;
+      let totalCarb = 0;
+
+      currentMeals.forEach(item => {
+        totalCal += Number(item.calories) || 0;
+        totalPro += Number(item.protein) || 0;
+        totalCarb += Number(item.carbs) || 0;
+      });
+
+      document.getElementById('total-calories').textContent = Math.round(totalCal);
+      document.getElementById('total-protein').textContent = Math.round(totalPro * 10) / 10;
+      document.getElementById('total-carbs').textContent = Math.round(totalCarb * 10) / 10;
+
+      document.getElementById('calories-bar').style.width = `${Math.min(100, (totalCal / userGoals.calories) * 100)}%`;
+      document.getElementById('protein-bar').style.width = `${Math.min(100, (totalPro / userGoals.protein) * 100)}%`;
+      document.getElementById('carbs-bar').style.width = `${Math.min(100, (totalCarb / userGoals.carbs) * 100)}%`;
+
+      // Show full-day copy banner if day has 0 meals
+      const fullDayBanner = document.getElementById('copy-full-day-banner');
+      if (currentMeals.length === 0) {
+        fullDayBanner.classList.remove('hidden');
+      } else {
+        fullDayBanner.classList.add('hidden');
+      }
+
+      const mealTypes = getActiveMealTypesForDate(selectedDate);
+      const container = document.getElementById('meals-container');
+      container.innerHTML = mealTypes.map(meal => {
+        const items = currentMeals.filter(m => m.meal_type === meal.id);
+        const mealCal = items.reduce((sum, i) => sum + (Number(i.calories) || 0), 0);
+        const mealPro = items.reduce((sum, i) => sum + (Number(i.protein) || 0), 0);
+        const mealCarb = items.reduce((sum, i) => sum + (Number(i.carbs) || 0), 0);
+
+        const itemsHtml = items.length === 0
+          ? `<p class="text-xs text-slate-400 py-2">עדיין לא הוזנו פריטים לארוחה זו</p>`
+          : `<div class="divide-y divide-slate-100">
+              ${items.map(item => {
+                const isFav = isItemInFavorites(item);
+                return `
+                <div class="py-2.5 flex items-center justify-between gap-2">
+                  <div class="min-w-0">
+                    <p class="text-sm font-semibold text-slate-800">${escapeHtml(item.name)}</p>
+                    <p class="text-xs text-slate-500">
+                      <span class="font-medium text-emerald-700">${Math.round(item.calories)} קק״ל</span> &bull;
+                      חלבון: <strong>${item.protein}ג׳</strong> &bull;
+                      פחמימות: <strong>${item.carbs}ג׳</strong>
+                    </p>
+                  </div>
+                  <div class="flex items-center gap-1 shrink-0">
+                    <button type="button" onclick="toggleFavoriteFromMealItem('${escapeHtml(item.id)}')"
+                      title="${isFav ? 'שמור במועדפים (לחצי להסרה)' : 'שמור במועדפים להוספה מהירה'}"
+                      class="p-1.5 rounded-lg transition text-base ${isFav ? 'text-amber-400 hover:text-amber-500' : 'text-slate-300 hover:text-amber-400'}">
+                      ${isFav ? '★' : '☆'}
+                    </button>
+                    <button type="button" onclick="deleteMealItem('${escapeHtml(item.id)}')" title="מחיקה"
+                      class="text-slate-300 hover:text-rose-500 p-1.5 rounded-lg transition text-sm">🗑️</button>
+                  </div>
+                </div>
+              `}).join('')}
+            </div>`;
+
+        const removeEmptySlotBtn = (meal.isCustom && items.length === 0)
+          ? `<button type="button" data-meal-id="${escapeHtml(meal.id)}" onclick="removeEmptyCustomSlot(this.dataset.mealId)" title="הסר ארוחה ריקה"
+               class="px-2 py-1.5 bg-slate-100 hover:bg-rose-50 text-slate-400 hover:text-rose-600 rounded-xl text-xs font-semibold transition">
+               ✕
+             </button>`
+          : '';
+
+        return `
+          <div class="bg-white rounded-2xl shadow-sm border ${meal.isCustom ? 'border-emerald-200/80' : 'border-slate-100'} p-4 space-y-3">
+            <div class="flex items-center justify-between gap-2">
+              <div class="flex items-center gap-2.5 min-w-0">
+                <span class="text-xl shrink-0">${meal.icon}</span>
+                <div class="min-w-0">
+                  <div class="flex items-center gap-2">
+                    <h3 class="font-bold text-slate-800 text-base truncate">${escapeHtml(meal.label)}</h3>
+                    ${meal.isCustom ? `<span class="text-[10px] bg-emerald-50 text-emerald-700 font-semibold px-2 py-0.5 rounded-full shrink-0">נוסף</span>` : ''}
+                  </div>
+                  ${items.length > 0 ? `<p class="text-xs text-slate-400">${Math.round(mealCal)} קק״ל | ${Math.round(mealPro * 10)/10}ג׳ חלבון | ${Math.round(mealCarb * 10)/10}ג׳ פחמימות</p>` : ''}
+                </div>
+              </div>
+              <div class="flex items-center gap-1.5 shrink-0">
+                ${removeEmptySlotBtn}
+                <button type="button" data-meal-id="${escapeHtml(meal.id)}" data-meal-label="${escapeHtml(meal.label)}"
+                  onclick="copyMealFromYesterday(this.dataset.mealId, this.dataset.mealLabel)"
+                  title="העתק את הפריטים מאותה ארוחה אתמול"
+                  class="px-2.5 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-600 font-semibold rounded-xl text-xs transition flex items-center gap-1">
+                  <span>📋</span>
+                  <span class="hidden sm:inline">מאתמול</span>
+                </button>
+                <button type="button" data-meal-id="${escapeHtml(meal.id)}" data-meal-label="${escapeHtml(meal.label)}"
+                  onclick="openAddModal(this.dataset.mealId, this.dataset.mealLabel)"
+                  class="px-3.5 py-1.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 font-bold rounded-xl text-xs transition flex items-center gap-1">
+                  <span>+ הוסף</span>
+                </button>
+              </div>
+            </div>
+            ${itemsHtml}
+          </div>
+        `;
+      }).join('');
+    }
+
+    // Extra Custom Meal / Snack Slot Modal Handlers
+    function openNewMealSlotModal() {
+      document.getElementById('custom-meal-name-input').value = '';
+      document.getElementById('new-meal-slot-modal').classList.remove('hidden');
+      setTimeout(() => document.getElementById('custom-meal-name-input').focus(), 50);
+    }
+
+    function closeNewMealSlotModal() {
+      document.getElementById('new-meal-slot-modal').classList.add('hidden');
+    }
+
+    function selectCustomMealPreset(presetName) {
+      document.getElementById('custom-meal-name-input').value = presetName;
+      document.getElementById('custom-meal-name-input').focus();
+    }
+
+    function confirmCreateCustomMeal(e) {
+      e.preventDefault();
+      const rawName = document.getElementById('custom-meal-name-input').value.trim();
+      if (!rawName) return;
+
+      if (!customMealSlotsByDate[selectedDate]) {
+        customMealSlotsByDate[selectedDate] = [];
+      }
+
+      let finalLabel = rawName;
+      let counter = 2;
+      const allExistingLabels = getActiveMealTypesForDate(selectedDate).map(m => m.label);
+      while (allExistingLabels.includes(finalLabel)) {
+        finalLabel = `${rawName} (${counter})`;
+        counter++;
+      }
+
+      const mealId = `custom:${finalLabel}`;
+      customMealSlotsByDate[selectedDate].push({
+        id: mealId,
+        label: finalLabel,
+        icon: '🍴',
+        isCustom: true
+      });
+
+      closeNewMealSlotModal();
+      renderMealsAndSummary();
+      openAddModal(mealId, finalLabel);
+    }
+
+    function removeEmptyCustomSlot(mealId) {
+      if (!customMealSlotsByDate[selectedDate]) return;
+      customMealSlotsByDate[selectedDate] = customMealSlotsByDate[selectedDate].filter(s => s.id !== mealId);
+      renderMealsAndSummary();
+    }
+
+    function escapeHtml(str) {
+      const div = document.createElement('div');
+      div.textContent = String(str ?? '');
+      return div.innerHTML;
+    }
+
+    function changeDate(deltaDays) {
+      const [y, m, d] = selectedDate.split('-').map(Number);
+      const dt = new Date(y, m - 1, d + deltaDays);
+      const yyyy = dt.getFullYear();
+      const mm = String(dt.getMonth() + 1).padStart(2, '0');
+      const dd = String(dt.getDate()).padStart(2, '0');
+      const target = `${yyyy}-${mm}-${dd}`;
+      loadMealsForDate(target);
+      loadWaterForDate(target);
+    }
+
+    function onDateInputChange(val) {
+      if (val) {
+        loadMealsForDate(val);
+        loadWaterForDate(val);
+      }
+    }
+
+    function goToToday() {
+      const today = getTodayStr();
+      loadMealsForDate(today);
+      loadWaterForDate(today);
+    }
+
+    // Add Meal Modal & Image Compression
+    function openAddModal(mealType, mealLabel) {
+      activeMealTypeForAdd = mealType;
+      document.getElementById('add-modal-title').textContent = `הוספה ל${mealLabel}`;
+      document.getElementById('food-text-input').value = '';
+      document.getElementById('item-name').value = '';
+      document.getElementById('item-calories').value = '';
+      document.getElementById('item-protein').value = '';
+      document.getElementById('item-carbs').value = '';
+      document.getElementById('save-as-favorite-checkbox').checked = false;
+      document.getElementById('ai-status-msg').classList.add('hidden');
+      clearSelectedImage();
+      renderFavoritesInModal();
+      document.getElementById('add-modal').classList.remove('hidden');
+    }
+
+    function closeAddModal() {
+      document.getElementById('add-modal').classList.add('hidden');
+    }
+
+    function clearSelectedImage() {
+      compressedImageBase64 = null;
+      document.getElementById('food-image-input').value = '';
+      document.getElementById('image-preview-wrapper').classList.add('hidden');
+    }
+
+    function handleImageSelect(event) {
+      const file = event.target.files[0];
+      if (!file) return;
+
+      const reader = new FileReader();
+      reader.onload = function(e) {
+        const img = new Image();
+        img.onload = function() {
+          const canvas = document.createElement('canvas');
+          const MAX_DIM = 1024;
+          let width = img.width;
+          let height = img.height;
+
+          if (width > height && width > MAX_DIM) {
+            height = Math.round((height * MAX_DIM) / width);
+            width = MAX_DIM;
+          } else if (height > MAX_DIM) {
+            width = Math.round((width * MAX_DIM) / height);
+            height = MAX_DIM;
+          }
+
+          canvas.width = width;
+          canvas.height = height;
+          const ctx = canvas.getContext('2d');
+          ctx.drawImage(img, 0, 0, width, height);
+
+          const dataUrl = canvas.toDataURL('image/jpeg', 0.8);
+          compressedImageBase64 = dataUrl.split(',')[1];
+          compressedImageMime = 'image/jpeg';
+
+          document.getElementById('image-preview').src = dataUrl;
+          document.getElementById('image-preview-wrapper').classList.remove('hidden');
+        };
+        img.src = e.target.result;
+      };
+      reader.readAsDataURL(file);
+    }
+
+    async function analyzeWithAI() {
+      const text = document.getElementById('food-text-input').value.trim();
+      if (!text && !compressedImageBase64) {
+        alert('אנא העלי תמונה או כתבי מה אכלת כדי שה-AI יוכל לנתח.');
+        return;
+      }
+
+      const btn = document.getElementById('analyze-ai-btn');
+      const statusMsg = document.getElementById('ai-status-msg');
+      btn.disabled = true;
+      btn.innerHTML = '<div class="spinner w-4 h-4 border-white border-t-transparent"></div><span>מנתח ארוחה...</span>';
+      statusMsg.classList.add('hidden');
+
+      try {
+        const { data: { session } } = await supabaseClient.auth.getSession();
+        const res = await fetch('/api/analyze', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'Authorization': `Bearer ${session?.access_token || ''}`
+          },
+          body: JSON.stringify({
+            text,
+            imageBase64: compressedImageBase64,
+            mimeType: compressedImageMime
+          })
+        });
+
+        const result = await res.json();
+        if (!res.ok) throw new Error(result.error || 'שגיאה בניתוח הארוחה');
+
+        document.getElementById('item-name').value = result.name || '';
+        document.getElementById('item-calories').value = Math.round(result.calories || 0);
+        document.getElementById('item-protein').value = Math.round((result.protein || 0) * 10) / 10;
+        document.getElementById('item-carbs').value = Math.round((result.carbs || 0) * 10) / 10;
+
+        statusMsg.textContent = result.notes ? `הערת AI: ${result.notes}` : 'הניתוח הושלם! ניתן לערוך את המספרים לפני השמירה.';
+        statusMsg.classList.remove('hidden');
+      } catch (err) {
+        alert('שגיאה בזיהוי: ' + err.message);
+      } finally {
+        btn.disabled = false;
+        btn.innerHTML = '<span>✨ נתח ערכים תזונתיים עם AI</span>';
+      }
+    }
+
+    async function saveMealItem(e) {
+      e.preventDefault();
+      const btn = document.getElementById('save-item-btn');
+      btn.disabled = true;
+
+      const saveAsFav = document.getElementById('save-as-favorite-checkbox').checked;
+      const payload = {
+        user_id: currentUser.id,
+        date: selectedDate,
+        meal_type: activeMealTypeForAdd,
+        name: document.getElementById('item-name').value.trim(),
+        calories: Number(document.getElementById('item-calories').value) || 0,
+        protein: Number(document.getElementById('item-protein').value) || 0,
+        carbs: Number(document.getElementById('item-carbs').value) || 0
+      };
+
+      const { error } = await supabaseClient.from('meals').insert([payload]);
+      btn.disabled = false;
+
+      if (error) {
+        alert('שגיאה בשמירה: ' + error.message);
+        return;
+      }
+
+      if (saveAsFav) {
+        await addItemToFavorites(payload, true);
+        showToast(`"${payload.name}" נשמר בארוחה ובמועדפים ⭐`, '⭐');
+      }
+
+      closeAddModal();
+      await loadMealsForDate(selectedDate);
+    }
+
+    async function deleteMealItem(id) {
+      if (!confirm('למחוק פריט זה מהארוחה?')) return;
+      const { error } = await supabaseClient
+        .from('meals')
+        .delete()
+        .eq('id', id)
+        .eq('user_id', currentUser.id);
+
+      if (!error) {
+        await loadMealsForDate(selectedDate);
+      }
+    }
+
+    // Goals Modal
+    function openGoalsModal() {
+      document.getElementById('input-goal-calories').value = userGoals.calories;
+      document.getElementById('input-goal-protein').value = userGoals.protein;
+      document.getElementById('input-goal-carbs').value = userGoals.carbs;
+      document.getElementById('input-goal-water').value = userGoals.water;
+      document.getElementById('goals-modal').classList.remove('hidden');
+    }
+
+    function closeGoalsModal() {
+      document.getElementById('goals-modal').classList.add('hidden');
+    }
+
+    async function saveUserGoals(e) {
+      e.preventDefault();
+      const cal = Number(document.getElementById('input-goal-calories').value) || 1800;
+      const pro = Number(document.getElementById('input-goal-protein').value) || 120;
+      const carb = Number(document.getElementById('input-goal-carbs').value) || 180;
+      const water = Number(document.getElementById('input-goal-water').value) || 2000;
+
+      localStorage.setItem(`nutrition_water_goal_${currentUser.id}`, String(water));
+
+      // Try saving with water_goal column first; fallback without water_goal if old DB schema is used
+      let { error } = await supabaseClient
+        .from('user_goals')
+        .upsert({
+          user_id: currentUser.id,
+          calories: cal,
+          protein: pro,
+          carbs: carb,
+          water_goal: water,
+          updated_at: new Date().toISOString()
+        }, { onConflict: 'user_id' });
+
+      if (error && error.message && error.message.includes('water_goal')) {
+        const retry = await supabaseClient
+          .from('user_goals')
+          .upsert({
+            user_id: currentUser.id,
+            calories: cal,
+            protein: pro,
+            carbs: carb,
+            updated_at: new Date().toISOString()
+          }, { onConflict: 'user_id' });
+        error = retry.error;
+      }
+
+      if (error) {
+        alert('שגיאה בשמירת היעדים: ' + error.message);
+        return;
+      }
+
+      userGoals = { calories: cal, protein: pro, carbs: carb, water };
+      updateGoalsLabels();
+      renderMealsAndSummary();
+      renderWaterUI();
+      closeGoalsModal();
+      showToast('היעדים האישיים עודכנו!', '🎯');
+    }
+
+    // ==================== HISTORY MODAL + WEEKLY AVERAGES & BAR CHART ====================
+    async function openHistoryModal() {
+      document.getElementById('history-modal').classList.remove('hidden');
+      const listEl = document.getElementById('history-list');
+      const weeklySec = document.getElementById('weekly-summary-section');
+      weeklySec.classList.add('hidden');
+      listEl.innerHTML = '<p class="text-center text-slate-400 text-sm py-8">טוען היסטוריה...</p>';
+
+      const { data, error } = await supabaseClient
+        .from('meals')
+        .select('date, calories, protein, carbs')
+        .eq('user_id', currentUser.id)
+        .order('date', { ascending: false });
+
+      if (error || !data || data.length === 0) {
+        listEl.innerHTML = '<p class="text-center text-slate-400 text-sm py-8">עדיין אין היסטוריית ימים שמורה.</p>';
+        return;
+      }
+
+      const grouped = {};
+      data.forEach(row => {
+        if (!grouped[row.date]) {
+          grouped[row.date] = { date: row.date, calories: 0, protein: 0, carbs: 0, count: 0 };
+        }
+        grouped[row.date].calories += Number(row.calories) || 0;
+        grouped[row.date].protein += Number(row.protein) || 0;
+        grouped[row.date].carbs += Number(row.carbs) || 0;
+        grouped[row.date].count += 1;
+      });
+
+      renderWeeklySummaryAndChart(grouped);
+
+      const days = Object.values(grouped).sort((a, b) => b.date.localeCompare(a.date));
+      listEl.innerHTML = days.map(day => `
+        <button onclick="selectHistoryDay('${day.date}')"
+          class="w-full text-right p-3.5 rounded-2xl border border-slate-100 hover:border-emerald-300 hover:bg-emerald-50/40 transition flex items-center justify-between">
+          <div>
+            <p class="font-bold text-slate-800 text-sm">${formatHebrewDate(day.date)}</p>
+            <p class="text-xs text-slate-400">${day.count} פריטים מתועדים</p>
+          </div>
+          <div class="text-left">
+            <p class="font-extrabold text-emerald-700 text-sm">${Math.round(day.calories)} קק״ל</p>
+            <p class="text-xs text-slate-500">${Math.round(day.protein)}ג׳ חלבון | ${Math.round(day.carbs)}ג׳ פחמימות</p>
+          </div>
+        </button>
+      `).join('');
+    }
+
+    function renderWeeklySummaryAndChart(groupedByDate) {
+      const weeklySec = document.getElementById('weekly-summary-section');
+      const chartContainer = document.getElementById('weekly-bar-chart');
+      const goalVal = userGoals.calories || 1800;
+
+      // Build array of last 7 days (oldest to newest: 6 days ago -> today)
+      const today = new Date();
+      const last7Days = [];
+      for (let i = 6; i >= 0; i--) {
+        const dt = new Date(today.getFullYear(), today.getMonth(), today.getDate() - i);
+        const yyyy = dt.getFullYear();
+        const mm = String(dt.getMonth() + 1).padStart(2, '0');
+        const dd = String(dt.getDate()).padStart(2, '0');
+        const dStr = `${yyyy}-${mm}-${dd}`;
+        const shortDay = dt.toLocaleDateString('he-IL', { weekday: 'narrow' });
+        const shortDate = `${dt.getDate()}/${dt.getMonth() + 1}`;
+        const stats = groupedByDate[dStr] || { date: dStr, calories: 0, protein: 0, carbs: 0, count: 0 };
+        last7Days.push({ ...stats, shortDay, shortDate });
+      }
+
+      const loggedDays = last7Days.filter(d => d.count > 0);
+      if (loggedDays.length === 0) {
+        weeklySec.classList.add('hidden');
+        return;
+      }
+
+      const avgCal = Math.round(loggedDays.reduce((s, d) => s + d.calories, 0) / loggedDays.length);
+      const avgPro = Math.round((loggedDays.reduce((s, d) => s + d.protein, 0) / loggedDays.length) * 10) / 10;
+      const avgCarb = Math.round((loggedDays.reduce((s, d) => s + d.carbs, 0) / loggedDays.length) * 10) / 10;
+
+      document.getElementById('weekly-logged-days-badge').textContent = `${loggedDays.length} מתוך 7 ימים מתועדים`;
+      document.getElementById('weekly-avg-calories').textContent = `${avgCal} קק״ל`;
+      document.getElementById('weekly-avg-protein').textContent = `${avgPro}ג׳`;
+      document.getElementById('weekly-avg-carbs').textContent = `${avgCarb}ג׳`;
+      document.getElementById('chart-goal-label').textContent = goalVal;
+
+      const maxScale = Math.max(goalVal * 1.15, ...last7Days.map(d => d.calories));
+      const goalLineBottomPct = Math.min(95, Math.round((goalVal / maxScale) * 100));
+
+      const goalLineHtml = `
+        <div class="absolute inset-x-0 border-t border-dashed border-emerald-400/80 pointer-events-none z-10"
+             style="bottom: calc(${goalLineBottomPct}% * 0.72 + 26px);"></div>
+      `;
+
+      const barsHtml = last7Days.map(day => {
+        const heightPct = day.calories > 0 ? Math.max(8, Math.min(100, Math.round((day.calories / maxScale) * 100))) : 4;
+        let barColor = 'bg-slate-200';
+        if (day.count > 0) {
+          barColor = day.calories <= goalVal * 1.05 ? 'bg-emerald-500 hover:bg-emerald-600' : 'bg-amber-400 hover:bg-amber-500';
+        }
+        return `
+          <button type="button" onclick="selectHistoryDay('${day.date}')"
+            title="${day.shortDate}: ${Math.round(day.calories)} קק״ל | ${Math.round(day.protein)}ג׳ חלבון"
+            class="flex-1 flex flex-col items-center justify-end h-full group focus:outline-none">
+            <span class="text-[9px] font-bold text-slate-500 mb-1 opacity-80 group-hover:opacity-100">
+              ${day.count > 0 ? Math.round(day.calories) : ''}
+            </span>
+            <div class="w-full max-w-[28px] h-[72%] flex items-end justify-center">
+              <div class="w-full rounded-t-lg transition-all duration-300 ${barColor}" style="height: ${heightPct}%"></div>
+            </div>
+            <span class="text-[10px] font-bold text-slate-700 mt-1 leading-none">${day.shortDay}׳</span>
+            <span class="text-[9px] text-slate-400 leading-tight">${day.shortDate}</span>
+          </button>
+        `;
+      }).join('');
+
+      chartContainer.innerHTML = goalLineHtml + barsHtml;
+      weeklySec.classList.remove('hidden');
+    }
+
+    function closeHistoryModal() {
+      document.getElementById('history-modal').classList.add('hidden');
+    }
+
+    function selectHistoryDay(dateStr) {
+      closeHistoryModal();
+      loadMealsForDate(dateStr);
+      loadWaterForDate(dateStr);
+    }
+
+    window.addEventListener('DOMContentLoaded', initApp);
+  </script>
+</body>
+</html>
