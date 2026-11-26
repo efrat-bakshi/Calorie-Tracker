@@ -1,3 +1,5 @@
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
 async function callGeminiModel(modelName, geminiApiKey, parts) {
   const response = await fetch(
     `https://generativelanguage.googleapis.com/v1beta/models/${modelName}:generateContent?key=${geminiApiKey}`,
@@ -17,32 +19,49 @@ async function callGeminiModel(modelName, geminiApiKey, parts) {
   return { ok: response.ok, status: response.status, data };
 }
 
-async function findFallbackFlashModel(geminiApiKey, failedModel) {
+async function getCandidateModels(geminiApiKey, primaryModel) {
+  const candidates = [primaryModel];
   try {
     const res = await fetch(
       `https://generativelanguage.googleapis.com/v1beta/models?key=${geminiApiKey}`
     );
-    if (!res.ok) return null;
+    if (!res.ok) return candidates;
     const listData = await res.json();
-    const models = (listData.models || [])
+    const available = (listData.models || [])
       .filter((m) =>
         Array.isArray(m.supportedGenerationMethods) &&
         m.supportedGenerationMethods.includes('generateContent') &&
         m.name &&
         m.name.includes('gemini-') &&
-        m.name.includes('flash') &&
-        !m.name.includes('lite') &&
         !m.name.includes('tts') &&
         !m.name.includes('image') &&
-        !m.name.endsWith(failedModel)
+        !m.name.includes('embedding') &&
+        !m.name.includes('robotics') &&
+        !m.name.includes('computer-use') &&
+        !m.name.includes('deep-research')
       )
-      .map((m) => m.name.replace(/^models\//, ''))
+      .map((m) => m.name.replace(/^models\//, ''));
+
+    // Prioritize Flash and Flash-Lite models (newest first) as fast, multimodal backups
+    const flashBackups = available
+      .filter((name) => name !== primaryModel && name.includes('flash'))
       .sort()
       .reverse();
-    return models[0] || null;
+
+    const otherBackups = available
+      .filter((name) => name !== primaryModel && !name.includes('flash') && name.includes('pro'))
+      .sort()
+      .reverse();
+
+    for (const model of [...flashBackups, ...otherBackups]) {
+      if (!candidates.includes(model) && candidates.length < 4) {
+        candidates.push(model);
+      }
+    }
   } catch (_) {
-    return null;
+    // Ignore listing errors and rely on primaryModel
   }
+  return candidates;
 }
 
 module.exports = async function handler(req, res) {
@@ -116,23 +135,30 @@ module.exports = async function handler(req, res) {
     const primaryModel = 'gemini-3.8-flash';
     let result = await callGeminiModel(primaryModel, geminiApiKey, parts);
 
+    // If primary model is experiencing high demand (503/429) or is unavailable, automatically try backup models
     if (!result.ok) {
-      const errMsg = result.data?.error?.message || '';
-      if (
-        errMsg.includes('no longer available') ||
-        errMsg.includes('not found') ||
-        errMsg.includes('not supported')
-      ) {
-        const fallbackModel = await findFallbackFlashModel(geminiApiKey, primaryModel);
-        if (fallbackModel) {
-          result = await callGeminiModel(fallbackModel, geminiApiKey, parts);
-        }
+      const candidates = await getCandidateModels(geminiApiKey, primaryModel);
+      for (let i = 1; i < candidates.length; i++) {
+        await sleep(500);
+        result = await callGeminiModel(candidates[i], geminiApiKey, parts);
+        if (result.ok) break;
       }
     }
 
     if (!result.ok) {
-      const msg = result.data?.error?.message || 'Gemini API error';
-      return res.status(502).json({ error: msg });
+      const rawMsg = result.data?.error?.message || 'Gemini API error';
+      const isTemporaryLoad =
+        result.status === 503 ||
+        result.status === 429 ||
+        rawMsg.toLowerCase().includes('high demand') ||
+        rawMsg.toLowerCase().includes('overloaded') ||
+        rawMsg.toLowerCase().includes('unavailable');
+
+      const friendlyMsg = isTemporaryLoad
+        ? 'שרתי ה-AI של גוגל חווים כרגע עומס זמני. המתיני מספר שניות ולחצי שוב על כפתור הניתוח.'
+        : rawMsg;
+
+      return res.status(502).json({ error: friendlyMsg });
     }
 
     const rawText = result.data?.candidates?.[0]?.content?.parts?.[0]?.text || '{}';
