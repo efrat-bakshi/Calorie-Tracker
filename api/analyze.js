@@ -1,3 +1,50 @@
+async function callGeminiModel(modelName, geminiApiKey, parts) {
+  const response = await fetch(
+    `https://generativelanguage.googleapis.com/v1beta/models/${modelName}:generateContent?key=${geminiApiKey}`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        contents: [{ parts }],
+        generationConfig: {
+          responseMimeType: 'application/json',
+          temperature: 0.2
+        }
+      })
+    }
+  );
+  const data = await response.json();
+  return { ok: response.ok, status: response.status, data };
+}
+
+async function findFallbackFlashModel(geminiApiKey, failedModel) {
+  try {
+    const res = await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models?key=${geminiApiKey}`
+    );
+    if (!res.ok) return null;
+    const listData = await res.json();
+    const models = (listData.models || [])
+      .filter((m) =>
+        Array.isArray(m.supportedGenerationMethods) &&
+        m.supportedGenerationMethods.includes('generateContent') &&
+        m.name &&
+        m.name.includes('gemini-') &&
+        m.name.includes('flash') &&
+        !m.name.includes('lite') &&
+        !m.name.includes('tts') &&
+        !m.name.includes('image') &&
+        !m.name.endsWith(failedModel)
+      )
+      .map((m) => m.name.replace(/^models\//, ''))
+      .sort()
+      .reverse();
+    return models[0] || null;
+  } catch (_) {
+    return null;
+  }
+}
+
 module.exports = async function handler(req, res) {
   if (req.method !== 'POST') {
     return res.status(405).json({ error: 'Method not allowed' });
@@ -66,29 +113,31 @@ module.exports = async function handler(req, res) {
       });
     }
 
-    const geminiResponse = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${geminiApiKey}`,
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          contents: [{ parts }],
-          generationConfig: {
-            responseMimeType: 'application/json',
-            temperature: 0.2
-          }
-        })
-      }
-    );
+    const primaryModel = 'gemini-3.8-flash';
+    let result = await callGeminiModel(primaryModel, geminiApiKey, parts);
 
-    const geminiData = await geminiResponse.json();
-    if (!geminiResponse.ok) {
-      const msg = geminiData?.error?.message || 'Gemini API error';
+    if (!result.ok) {
+      const errMsg = result.data?.error?.message || '';
+      if (
+        errMsg.includes('no longer available') ||
+        errMsg.includes('not found') ||
+        errMsg.includes('not supported')
+      ) {
+        const fallbackModel = await findFallbackFlashModel(geminiApiKey, primaryModel);
+        if (fallbackModel) {
+          result = await callGeminiModel(fallbackModel, geminiApiKey, parts);
+        }
+      }
+    }
+
+    if (!result.ok) {
+      const msg = result.data?.error?.message || 'Gemini API error';
       return res.status(502).json({ error: msg });
     }
 
-    const rawText = geminiData?.candidates?.[0]?.content?.parts?.[0]?.text || '{}';
-    const parsed = JSON.parse(rawText);
+    const rawText = result.data?.candidates?.[0]?.content?.parts?.[0]?.text || '{}';
+    const cleanedJson = rawText.replace(/^```json\s*|```$/g, '').trim();
+    const parsed = JSON.parse(cleanedJson);
 
     return res.status(200).json({
       name: parsed.name || 'ארוחה',
